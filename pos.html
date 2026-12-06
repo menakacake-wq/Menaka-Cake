@@ -580,7 +580,7 @@ if(customerOnly){
   db=structuredClone(sample);b=0;tab='Overview';category='All';cart={};
   if(user){
    try{
-    if(user.uid===cloud.owner){role='owner';team=await cloud.getTeam()}
+    if(user.uid===cloud.owner){role='owner';team=await cloud.getTeam().catch(()=>({}))}
     else{
      const mine=(await cloud.getTeam())[user.uid];
      if(!mine||mine.active===false)throw Object.assign(Error('no-access'),{code:'permission-denied'});
