@@ -49,7 +49,7 @@ const sample={
 const customerOnly=!!document.querySelector('meta[name=customer-preview]');
 let db=structuredClone(sample), revision=0, cloudOrders=[], menuReady=false;
 let unsubscribers=[], workspaceReady=false, ordersReady=false, busy=false, requestId=null;
-let team={}, role='', tab='Overview', b=0, category='All', cart={}, timer;
+let rDate='', rBranch='all', team={}, role='', tab='Overview', b=0, category='All', cart={}, timer;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const money=n=>'LKR '+Number(n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const round=n=>Math.round(n*100)/100;
@@ -194,7 +194,8 @@ const displayText = {
  "Staff login": "Staff Login",
  "Sign in": "Login කරන්න",
  "Customer link": "Customer Link",
- "Edit": "වෙනස් කරන්න"
+ "Edit": "වෙනස් කරන්න",
+  "Day Report": "දවසේ වාර්තාව"
 };
 const tr = text => Object.hasOwn(displayText,text)?displayText[text]:text;
 function toast(text){const n=document.querySelector('#note');n.textContent=text;n.hidden=false;clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,4500)}
@@ -219,7 +220,7 @@ function render(){
  }
  if(!role){app.innerHTML='<div class="card"><h2>කඩේ POS එක</h2><p>බිල් සහ ඇණවුම් බලන්න ඔයාගේ POS account එකෙන් Login වෙන්න.</p>'+btn('Staff login','login','primary')+'</div>';return}
  if(!workspaceReady||!ordersReady){app.innerHTML='<div class="card"><p>ඇණවුම් සහ තොග පූරණය වෙමින්…</p></div>';return}
- const tabs=role==='owner'?['Overview','Billing','Orders','Stock','Products','Customers','Reports','Settings']:['Overview','Billing','Orders','Stock'];
+ const tabs=role==='owner'?['Overview','Billing','Orders','Stock','Day Report','Products','Customers','Reports','Settings']:['Overview','Billing','Orders','Stock','Day Report'];
  app.innerHTML='<div class="row between"><div><p class="kicker">'+(role==='owner'?'කඩේ පාලනය':'බිල් කවුන්ටරය')+'</p><h2>'+esc(tab)+'</h2></div>'+
  (role==='owner'?'<label>වැඩ කරන ශාඛාව '+select('branch',branchOptions(),b)+'</label>':'<span class="badge">'+esc(db.branches[b])+'</span>')+'</div><nav class="tabs">'+tabs.map(t=>btn(t,'tab:'+t,t===tab?'active':'')).join('')+'</nav><section id="view"></section>';
  const v=document.querySelector('#view');
@@ -229,6 +230,7 @@ function render(){
  if(tab==='Stock'){v.innerHTML=stock();return}
  if(tab==='Products'){v.innerHTML=products();return}
  if(tab==='Customers'){v.innerHTML=customers();return}
+ if(tab==='Day Report'){v.innerHTML=dayReport();return}
  if(tab==='Reports'){v.innerHTML=reports();return}
  if(tab==='Settings'){v.innerHTML=settings();return}
 }
@@ -289,6 +291,40 @@ function customers(){
  return '<div class="card"><h3>පාරිභෝගික ලැයිස්තුව</h3><p>කලින් ඇණවුම් දුරකථන අංකය අනුව එකතු වෙනවා.</p>'+
  table(['Customer','Mobile','Bookings','Birthday','Gift history',''],Object.entries(db.customers).map(([m,c])=>[esc(c.name),esc(m),visitCount(m)+(visitCount(m)>1?' <span class="badge">Returning</span>':''),esc(c.birthday||'—')+(c.birthday?.slice(5)===now().slice(5,10)?' <span class="badge">Today</span>':''),c.gifts.map(g=>esc(g.date)+' · '+esc(g.note)).join('<br>')||'—',btn('තෑග්ගක් සටහන් කරන්න','gift:'+m)]))+'</div>';
 }
+const dayState=()=>{
+ const d=rDate||now().slice(0,10), br=role==='owner'?rBranch:String(b);
+ const mine=db.orders.filter(o=>br==='all'||o.b===Number(br));
+ const os=mine.filter(o=>o.status!=='Cancelled');
+ const made=os.filter(o=>o.created.slice(0,10)===d);
+ const pays=os.flatMap(o=>o.payments.filter(p=>p.date.slice(0,10)===d));
+ const byMethod={};pays.forEach(p=>byMethod[p.method]=round((byMethod[p.method]||0)+p.amount));
+ const sold={};made.forEach(o=>o.items.forEach(x=>{const s=sold[x.name]||(sold[x.name]={q:0,amt:0});s.q+=x.q;s.amt=round(s.amt+x.q*x.p)}));
+ const x={d,br,made,byMethod,sold,
+  billed:round(made.reduce((s,o)=>s+total(o),0)),
+  received:round(pays.reduce((s,p)=>s+p.amount,0)),
+  outstanding:round(made.reduce((s,o)=>s+balance(o),0)),
+  margin:round(made.filter(o=>o.status==='Completed').reduce((s,o)=>s+total(o)-o.items.reduce((a,i)=>a+i.cost*i.q,0),0)),
+  cancelled:mine.filter(o=>o.status==='Cancelled'&&o.created.slice(0,10)===d).length,
+  open:os.filter(o=>o.status!=='Completed').length,
+  low:db.branches.flatMap((bn,i)=>br!=='all'&&Number(br)!==i?[]:db.materials.flatMap((m,j)=>qty(i,j)<=m.min?[[i,m,qty(i,j)]]:[]))};
+ x.title=(br==='all'?'සියලු ශාඛා':db.branches[Number(br)]||'');
+ return x;
+};
+function dayReport(){
+ const x=dayState();
+ return '<div class="card"><div class="row between"><h3>දවසේ වාර්තාව</h3><div>'+btn('Print කරන්න','dayPrint')+' '+btn('WhatsApp යවන්න','dayWa','primary')+'</div></div><div class="grid">'+
+ label('දිනය',input('rdate',x.d,'date'))+(role==='owner'?label('ශාඛාව',select('rbranch',[['all','සියලු ශාඛා'],...branchOptions()],rBranch)):'')+'</div></div>'+
+ '<div id="dayData"><p><strong>'+esc(x.title)+' · '+esc(x.d)+'</strong></p><div class="grid">'+
+ [['බිල් / ඇණවුම්',x.made.length],['බිල් එකතුව',money(x.billed)],['ලැබුණු මුදල්',money(x.received)],['ගන්න ඉතිරි',money(x.outstanding)],['දළ ලාභය (අවසන් කළ බිල්)',money(x.margin)],['අවලංගු කළ',x.cancelled]].map(([k,n])=>'<div class="card metric">'+k+'<strong>'+n+'</strong></div>').join('')+'</div>'+
+ '<div class="card"><h3>ලැබුණු මුදල් (ගෙවීම් ක්‍රමය අනුව)</h3>'+(Object.keys(x.byMethod).length?table(['Payment','Amount'],Object.entries(x.byMethod).map(([m,a])=>[esc(tr(m)),money(a)])):empty('අද මුදල් ලැබිලා නැහැ.'))+'</div>'+
+ '<div class="card"><h3>විකුණපු ඒවා</h3>'+(Object.keys(x.sold).length?table(['Item','Qty','Amount'],Object.entries(x.sold).map(([n,s])=>[esc(n),s.q,money(s.amt)])):empty('අද බිල් නැහැ.'))+'</div>'+
+ '<div class="card"><h3>අඩු හෝ ඉවර තොග</h3>'+(x.low.length?x.low.map(([i,m,q])=>'<div class="line">'+esc(m.name)+' · '+esc(db.branches[i])+' <span class="badge '+(q===0?'bad':'')+'">'+(q===0?'ඉවරයි':q+' '+esc(m.unit))+'</span></div>').join(''):empty('තොග අඩු දේවල් නැහැ.'))+'</div>'+
+ '<p class="muted">තවම ඉවර නොකළ ඇණවුම්: '+x.open+'</p></div>';
+}
+const dayText=x=>'Menaka Cake · දවසේ වාර්තාව\n'+x.title+' · '+x.d+'\n\nබිල් / ඇණවුම්: '+x.made.length+'\nබිල් එකතුව: '+money(x.billed)+'\nලැබුණු මුදල්: '+money(x.received)+
+ Object.entries(x.byMethod).map(([m,a])=>'\n  '+tr(m)+': '+money(a)).join('')+'\nගන්න ඉතිරි: '+money(x.outstanding)+'\nදළ ලාභය: '+money(x.margin)+
+ '\n\nවිකුණපු ඒවා:'+(Object.keys(x.sold).length?Object.entries(x.sold).map(([n,s])=>'\n- '+n+' x '+s.q+' = '+money(s.amt)).join(''):'\n-')+
+ (x.low.length?'\n\nඅඩු තොග:'+x.low.map(([i,m,q])=>'\n- '+m.name+' ('+db.branches[i]+'): '+q+' '+m.unit).join(''):'');
 function reports(){
  return '<div class="card"><div class="row between"><h3>ශාඛා විකුණුම් සහ ගෙවීම්</h3><div>'+btn('CSV Download','csv')+' '+btn('වාර්තාව Print කරන්න','reportPrint')+'</div></div><div id="reportData">'+
  table(['Branch','Orders','Billed','Received','Outstanding','Estimated gross margin'],
@@ -447,9 +483,12 @@ document.addEventListener('click',e=>{
  if(action==='order'){const o=getOrder(id);if(o)orderDetail(o);return}
  if(action==='print'){const o=getOrder(id);if(o)printOrder(o);return}
  if(action==='csv'){exportCSV();return}
+ if(action==='dayPrint'){const x=dayState();print('<h2>Menaka Cake · දවසේ වාර්තාව</h2>'+document.querySelector('#dayData').innerHTML);return}
+ if(action==='dayWa'){window.open(wa('',dayText(dayState())),'_blank','noopener');return}
  if(action==='reportPrint'){print('<h2>Menaka Cake ශාඛා වාර්තාව</h2>'+document.querySelector('#reportData').innerHTML);return}
 });
 document.addEventListener('change',e=>{
+ if((e.target.name==='rdate'||e.target.name==='rbranch')&&e.target.closest('#app')){if(e.target.name==='rdate')rDate=e.target.value;else if(role==='owner')rBranch=e.target.value;render();return}
  if(e.target.name==='branch'&&e.target.closest('#app')&&role==='owner'){b=Number(e.target.value);render()}
 });
 document.addEventListener('input',e=>{
