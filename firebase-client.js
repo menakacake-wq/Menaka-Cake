@@ -39,4 +39,56 @@ export const login = (email, password) =>
 export const logout = () => signOut(auth);
 
 export const getMenu = async () => (await getDoc(menu)).data();
-export
+export const watchOrders = (callback, error) =>
+  onSnapshot(orders, callback, error);
+export const watchState = (callback, error) =>
+  onSnapshot(state, callback, error);
+
+export const newOrderId = () => 'MC-' + doc(orders).id;
+
+export const submitRequest = (id, request) =>
+  setDoc(doc(orders, id), {
+    ...request,
+    submittedAt: serverTimestamp()
+  });
+
+export async function saveWorkspace(
+  workspace,
+  revision,
+  { order, menuData } = {}
+) {
+  const orderRef = order ? doc(orders, order.id) : null;
+
+  return runTransaction(db, async transaction => {
+    const current = await transaction.get(state);
+    const currentOrder = orderRef ? await transaction.get(orderRef) : null;
+    const savedOrderRevision = currentOrder?.exists()
+      ? (currentOrder.data().revision ?? 0)
+      : null;
+
+    if (
+      (current.data()?.revision ?? 0) !== revision ||
+      (order && savedOrderRevision !== order.revision)
+    ) {
+      throw new Error(
+        'Another session updated these records. Reopen the order or form and try again.'
+      );
+    }
+
+    const nextRevision = revision + 1;
+    transaction.set(state, { ...workspace, revision: nextRevision });
+
+    if (menuData) {
+      transaction.set(menu, menuData);
+    }
+
+    if (order) {
+      transaction.set(orderRef, {
+        ...order,
+        revision: (order.revision ?? 0) + 1
+      });
+    }
+
+    return nextRevision;
+  });
+}
