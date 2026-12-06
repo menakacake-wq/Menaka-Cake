@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner() { return signedIn() && request.auth.uid == '20139coumJYkf2hPGcwxxyEJbLl1'; }
+
+    function teamDoc() { return get(/databases/$(database)/documents/staff/team).data; }
+    function isCashier() {
+      return signedIn() && !isOwner()
+        && exists(/databases/$(database)/documents/staff/team)
+        && request.auth.uid in teamDoc()
+        && teamDoc()[request.auth.uid].active != false;
+    }
+    function myBranch() { return teamDoc()[request.auth.uid].branch; }
+
+    // Public menu: anyone reads, only the owner publishes.
+    match /public/menu {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    // Cashier list: the owner manages it; a cashier can read it to find their own branch.
+    match /staff/team {
+      allow read: if isOwner() || (signedIn() && request.auth.uid in resource.data);
+      allow write: if isOwner();
+    }
+
+    // Shared workspace (prices, products, stock, customers).
+    // A cashier can read it, but can only change stock, customers and revision.
+    match /staff/workspace {
+      allow read: if isOwner() || isCashier();
+      allow create: if isOwner();
+      allow update: if isOwner()
+        || (isCashier() && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['stock', 'customers', 'revision']));
+    }
+
+    function customerRequestOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['kind','branch','b','lines','due','name','mobile','mode',
+                               'location','notes','reference','submittedAt'])
+        && d.kind == 'customer-request'
+        && d.branch is number && d.b == d.branch
+        && d.lines is map && d.lines.size() > 0 && d.lines.size() <= 25
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.mobile is string && d.mobile.size() <= 20
+        && d.due is string && d.due.size() <= 40
+        && d.mode is string && d.mode.size() <= 40
+        && d.location is string && d.location.size() <= 500
+        && d.notes is string && d.notes.size() <= 1000
+        && d.reference is string && d.reference.size() <= 100
+        && d.submittedAt == request.time;
+    }
+
+    match /orders/{orderId} {
+      // Owner: every branch. Cashier: only orders of their own branch.
+      allow read: if isOwner() || (isCashier() && resource.data.b == myBranch());
+      allow create: if isOwner()
+        || (isCashier() && request.resource.data.b == myBranch())
+        || customerRequestOk();
+      allow update: if isOwner()
+        || (isCashier() && resource.data.b == myBranch() && request.resource.data.b == myBranch());
+      allow delete: if isOwner();
+    }
+  }
+}

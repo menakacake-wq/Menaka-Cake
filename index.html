@@ -4,7 +4,7 @@
 </style>
 <header id="head"></header><main id="app"></main><dialog id="modal"></dialog><div id="note" role="status" hidden class="notice"></div><div id="receipt" class="receipt"></div>
 <script type="module">
-import * as cloud from './firebase-client.js';
+import * as cloud from './firebase-client.js?v=3';
 'use strict';
 const logo=document.querySelector('link[rel=icon]').href, app=document.querySelector('#app'), head=document.querySelector('#head'), modal=document.querySelector('#modal');
 const localTime=ms=>new Date(ms+19800000).toISOString().slice(0,16);
@@ -257,7 +257,7 @@ async function book(f){
   const lines=Object.fromEntries(Object.entries(cart).map(([i,q])=>['p'+i,q]));
   const estimate=items.reduce((sum,x)=>sum+x.q*x.p,0);
   const id=requestId??=cloud.newOrderId();
-  await cloud.submitRequest(id,{kind:'customer-request',branch:Number(f.b),lines,due:f.due,name:f.name.trim(),
+  await cloud.submitRequest(id,{kind:'customer-request',branch:Number(f.b),b:Number(f.b),lines,due:f.due,name:f.name.trim(),
    mobile:m,mode,location:f.location.trim(),notes:f.notes.trim(),reference:f.reference.trim()});
   requestId=null;cart={};category='All';render();
   dialog('Order request sent','<p>Reference <strong>'+esc(id)+'</strong></p><p>Estimated items total: '+money(estimate)+

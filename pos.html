@@ -21,7 +21,7 @@ window.addEventListener('appinstalled', () => {
 });
 let cloud;
 try {
- cloud = await import('./firebase-client.js?v=2');
+ cloud = await import('./firebase-client.js?v=3');
 } catch (error) {
  const status = document.querySelector('#boot-status');
  status.textContent = 'POS එක පූරණය වුණේ නැහැ. Internet connection එක බලලා page එක Reload කරන්න.';
@@ -49,7 +49,7 @@ const sample={
 const customerOnly=!!document.querySelector('meta[name=customer-preview]');
 let db=structuredClone(sample), revision=0, cloudOrders=[], menuReady=false;
 let unsubscribers=[], workspaceReady=false, ordersReady=false, busy=false, requestId=null;
-let role='', tab='Overview', b=0, category='All', cart={}, timer;
+let team={}, role='', tab='Overview', b=0, category='All', cart={}, timer;
 const esc=(s='')=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const money=n=>'LKR '+Number(n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const round=n=>Math.round(n*100)/100;
@@ -81,7 +81,7 @@ function materializeOrder(raw){
  return {id:raw.id,b:raw.branch,created:raw.submittedAt?localTime(raw.submittedAt.toMillis()):now(),
   due:raw.due,name:raw.name,mobile:raw.mobile,mode:raw.mode,location:raw.location,items,
   subtotal:items.reduce((sum,x)=>sum+x.q*x.p,0),discount:0,fee:0,status:'Requested',
-  payments:[],notes:raw.notes,reference:raw.reference,revision:0,issue,unprocessed:true};
+  payments:[],notes:raw.notes,reference:raw.reference,revision:0,issue,unprocessed:true,source:'Online'};
 }
 function refreshOrders(){
  db.orders=cloudOrders.map(materializeOrder).sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
@@ -135,7 +135,7 @@ function watchWorkspace(){
    cloudOrders=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}));
    ordersReady=true;
    refresh();
-  },connectionError)
+  },connectionError,role==='cashier'?b:null)
  ];
 }
 const displayText = {
@@ -207,6 +207,7 @@ const visitCount=m=>db.customers[m]?.visits||0;
 const wa=(phone,text)=>'https://wa.me/'+phone+'?text='+encodeURIComponent(text);
 const link=()=>new URL('./index.html',location.href).href;
 const ship=()=>[['Pickup',tr('Pickup')],['Delivery',tr('Delivery')],['Vehicle Surprise',tr('Vehicle Surprise')]];
+const sources=()=>[['Walk-in',tr('Walk-in')],['Phone call','දුරකථනයෙන්'],['WhatsApp','WhatsApp එකෙන්']];
 const methods=()=>[['Cash',tr('Cash')],['Card',tr('Card')],['Bank transfer',tr('Bank transfer')]];
 function render(){
  head.innerHTML='<div class="brand"><img src="'+logo+'" alt="Menaka Cake logo"><span>Menaka Cake <small class="sub">'+(customerOnly?'Cake Orders':'කඩේ බිල් සහ ඇණවුම්')+'</small></span></div><div class="row" style="margin:0"><span class="badge">'+(customerOnly?'Online ordering':'Staff POS')+'</span>'+
@@ -241,6 +242,7 @@ function shop(publicView){
  form('checkout',
  (publicView?label('Branch',select('b',branchOptions(),0)):'')+
  label('භාර දෙන විදිහ',select('mode',ship(),'Pickup'))+
+  (publicView?'':label('ඇණවුම ආවේ කොහොමද',select('source',sources(),'Walk-in')))+
  label('පාරිභෝගිකයාගේ නම',input('name','','text',publicView?'required maxlength="100"':'maxlength="100" placeholder="Walk-in"'))+
  label('දුරකථන අංකය',input('mobile','','tel',publicView?'required placeholder="0771234567"':'placeholder="0771234567"'))+
  '<div id="loyalty"></div>'+
@@ -294,11 +296,16 @@ function reports(){
 }
 function settings(){
  return '<div class="grid"><div class="card"><h3>ශාඛා</h3><p>අවශ්‍ය නම් ශාඛාවක් එකතු කරන්න.</p>'+db.branches.map((n,i)=>'<div class="line row between">'+esc(n)+btn('නම වෙනස් කරන්න','branch:'+i)+'</div>').join('')+btn('ශාඛාවක් එකතු කරන්න','branch:new','primary')+'</div><div class="card"><h3>ඇණවුම් සැකසුම්</h3><p>වෙනස්කම් Save කරලා Customer Menu එක Publish කරන්න.</p>'+btn('Customer Menu එක Publish කරන්න','publish','primary')+
- form('settings',label('නොමිලේ Delivery කරන ප්‍රදේශය',input('free',db.free))+label('Advance ගෙවන විදිහ','<textarea name="bank" rows="5">'+esc(db.bank)+'</textarea>'))+'</div></div>';
+ form('settings',label('නොමිලේ Delivery කරන ප්‍රදේශය',input('free',db.free))+label('Advance ගෙවන විදිහ','<textarea name="bank" rows="5">'+esc(db.bank)+'</textarea>'))+'</div>'+teamCard()+'</div>';
+}
+function teamCard(){
+ const rows=Object.entries(team);
+ return '<div class="card"><div class="row between"><h3>කැෂියර්වරු</h3>'+btn('Cashier කෙනෙක් එකතු කරන්න','cashier:new','primary')+'</div><p>Cashier කෙනා Login වුණාම ඔහුට දුන්න ශාඛාවට විතරයි ඇතුල් වෙන්න පුළුවන්. ශාඛාව මාරු කරන්න බැහැ.</p>'+
+ (rows.length?table(['Name','Email','Branch','Status',''],rows.map(([uid,m])=>[esc(m.name),esc(m.email||''),esc(db.branches[m.branch]||'?'),m.active===false?'<span class="badge bad">Off</span>':'<span class="badge">Active</span>',btn('Edit','cashier:'+uid)])):empty('තවම Cashier කෙනෙක් නැහැ.'))+'</div>';
 }
 function orderDetail(o){
  const next={Requested:['Confirmed','Cancelled'],Confirmed:['Preparing','Completed','Cancelled'],Preparing:['Completed','Cancelled']};
- dialog(o.id,'<p><strong>'+esc(o.name)+'</strong> · '+esc(db.branches[o.b])+' · '+esc(tr(o.mode))+' · '+esc(tr(o.status))+'</p>'+(o.issue?'<p class="badge bad">'+esc(o.issue)+'</p>':'')+
+ dialog(o.id,'<p><strong>'+esc(o.name)+'</strong> · '+esc(db.branches[o.b])+' · '+esc(tr(o.mode))+(o.source?' · '+esc(tr(o.source)):'')+' · '+esc(tr(o.status))+'</p>'+(o.issue?'<p class="badge bad">'+esc(o.issue)+'</p>':'')+
  '<p>'+esc(o.due.replace('T',' '))+' '+esc(o.location)+'<br>'+esc(o.notes)+'</p>'+
  (visitCount(o.mobile)>1?'<p class="badge">කලින් ඇණවුම් කළ කෙනෙක්</p>':'')+
  table(['Item','Qty','Amount'],o.items.map(x=>[esc(x.name),x.q,money(x.p*x.q)]))+
@@ -312,6 +319,12 @@ function orderDetail(o){
 }
 function edit(kind,id){
  if(kind==='branch'){dialog(id==='new'?'ශාඛාවක් එකතු කරන්න':'ශාඛා නම වෙනස් කරන්න',form(kind+':'+id,label('ශාඛාවේ නම',input('name',db.branches[id]||'','text','required'))));return}
+ if(kind==='cashier'){
+  const m=team[id]||{name:'',email:'',branch:0,active:true}, isNew=id==='new';
+  dialog(isNew?'Cashier කෙනෙක් එකතු කරන්න':'Cashier වෙනස් කරන්න',form(kind+':'+id,label('නම',input('name',m.name,'text','required'))+
+  (isNew?label('Email',input('email','','email','required autocomplete="off"'))+label('Password (අවම 6)',input('password','','text','required minlength="6" autocomplete="off"')):'<p>'+esc(m.email||'')+'</p>')+
+  label('ශාඛාව',select('branch',branchOptions(),m.branch))+
+  (isNew?'':'<label class="inline">'+input('active','yes','checkbox',m.active===false?'':'checked')+' Login කරන්න දෙන්න</label>')));return}
  if(kind==='gift'){dialog('තෑග්ගක් සටහන් කරන්න',form(kind+':'+id,label('තෑග්ග හෝ Bonus',input('note','','text','required'))));return}
  if(kind==='material'){
  const m=db.materials[id]||{name:'',unit:'',cost:0,min:0};
@@ -358,7 +371,7 @@ async function book(f){
  const paidNow=Number(f.paid||0);
  const o={id:cloud.newOrderId(),revision:null,b,created:now(),due:f.due,
  name:f.name.trim()||'Walk-in',mobile:m,mode,location:f.location.trim(),items,subtotal:items.reduce((s,x)=>s+x.q*x.p,0),
- discount:Number(f.discount||0),fee:mode==='Pickup'?0:Number(f.fee||0),status:'Confirmed',
+ discount:Number(f.discount||0),fee:mode==='Pickup'?0:Number(f.fee||0),status:'Confirmed',source:f.source||'Walk-in',
  payments:paidNow?[{amount:paidNow,method:f.method,date:now()}]:[],notes:f.notes.trim(),reference:f.reference?.trim()||''};
  if(paidNow>total(o))throw Error('ලැබුණු මුදල බිලේ එකතුවට වඩා වැඩියි.');
  if(f.complete)finish(o);
@@ -430,7 +443,7 @@ document.addEventListener('click',e=>{
  if(action==='share'){
  dialog('Customer Order Page','<p>Menu එක Publish කළාට පස්සේ මේ link එක පාරිභෝගිකයින්ට දෙන්න.</p><div class="row"><a class="button primary" href="'+esc(link())+'" target="_blank" rel="noopener">Customer Page එක අරින්න</a></div>');return}
  if(action==='adjust'){dialog('ශාඛාවේ තොගය වෙනස් කරන්න',form('adjust',label('Material',select('material',db.materials.map((m,i)=>[i,m.name+' ('+m.unit+')'])))+label('තොග වෙනස (+ ලැබුණු / − භාවිත කළ)',input('delta','','number','step=".001" required'))));return}
- if(['product','branch','material','gift'].includes(action)){edit(action,id);return}
+ if(['product','branch','material','gift','cashier'].includes(action)){if(role==='owner')edit(action,id);return}
  if(action==='order'){const o=getOrder(id);if(o)orderDetail(o);return}
  if(action==='print'){const o=getOrder(id);if(o)printOrder(o);return}
  if(action==='csv'){exportCSV();return}
@@ -461,11 +474,26 @@ document.addEventListener('submit',async e=>{
  try{
  if(a==='login'&&!customerOnly){
   const {user}=await cloud.login(f.email.trim(),f.password);
-  if(user.uid!==cloud.owner){await cloud.logout();throw Error('මේ account එකට POS අවසර නැහැ.')}
   modal.close();return;
  }
  if(a==='checkout'&&customerOnly){await book(f);return}
- if(role!=='owner'||!workspaceReady||!ordersReady)throw Error('මුලින් Owner account එකෙන් Login වෙන්න.');
+ if(!role||!workspaceReady||!ordersReady)throw Error('මුලින් Login වෙන්න.');
+ if(['settings','branch','material','product','gift','publish','cashier'].includes(a)&&role!=='owner')throw Error('මේක කරන්න පුළුවන් Owner ට විතරයි.');
+ if(a==='cashier'){
+  const n=f.name.trim(), br=Number(f.branch);
+  if(!n||!db.branches[br])throw Error('නම සහ ශාඛාව තෝරන්න.');
+  if(id==='new'){
+   const email=f.email.trim().toLowerCase();
+   if(f.password.length<6)throw Error('Password එකේ අකුරු/ඉලක්කම් 6ක් වත් තියෙන්න ඕන.');
+   const uid=await cloud.createStaff(email,f.password);
+   team[uid]={name:n,email,branch:br,active:true};
+  }else{
+   if(!team[id])throw Error('Cashier කෙනා හොයාගත්තේ නැහැ.');
+   team[id]={...team[id],name:n,branch:br,active:!!f.active};
+  }
+  await cloud.saveTeam(team);
+  modal.close();render();toast('Cashier විස්තර Save කළා.');return;
+ }
  if(Number(formNode.dataset.revision)!==revision)throw Error('දත්ත වෙනස් වෙලා. Form එක ආයෙ ඇරලා උත්සාහ කරන්න.');
  if(a==='checkout'){await book(f);return}
  if(a==='publish'){await save({publish:true});modal.close();render();toast('Customer Menu එක Publish කළා.');return}
@@ -544,12 +572,26 @@ if(customerOnly){
   connectionError(error);
  });
 }else{
- cloud.session(user=>{
+ cloud.session(async user=>{
   unsubscribers.forEach(unsubscribe=>unsubscribe());
   unsubscribers=[];
-  role=user?.uid===cloud.owner?'owner':'';
+  role='';team={};
   workspaceReady=false;ordersReady=false;revision=0;cloudOrders=[];
   db=structuredClone(sample);b=0;tab='Overview';category='All';cart={};
+  if(user){
+   try{
+    if(user.uid===cloud.owner){role='owner';team=await cloud.getTeam()}
+    else{
+     const mine=(await cloud.getTeam())[user.uid];
+     if(!mine||mine.active===false)throw Object.assign(Error('no-access'),{code:'permission-denied'});
+     role='cashier';b=Number(mine.branch);
+    }
+   }catch(error){
+    await cloud.logout().catch(()=>{});
+    if(error.code==='permission-denied')toast('මේ account එකට POS අවසර නැහැ.');else connectionError(error);
+    return;
+   }
+  }
   render();
   if(role)watchWorkspace();
  });

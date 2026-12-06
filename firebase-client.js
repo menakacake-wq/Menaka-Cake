@@ -1,5 +1,6 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -11,25 +12,29 @@ import {
   getDoc,
   getFirestore,
   onSnapshot,
+  query,
   runTransaction,
   serverTimestamp,
-  setDoc
+  setDoc,
+  where
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
-const firebase = initializeApp({
+const config = {
   apiKey: 'AIzaSyAixCmrUuZ-6sx02pt2ojfD9qN9bOR9aRE',
   authDomain: 'manaka-cake.firebaseapp.com',
   projectId: 'manaka-cake',
   storageBucket: 'manaka-cake.firebasestorage.app',
   messagingSenderId: '59951414663',
   appId: '1:59951414663:web:8f7e55a818869458e02722'
-});
+};
+const firebase = initializeApp(config);
 
 const db = getFirestore(firebase);
 const auth = getAuth(firebase);
 const state = doc(db, 'staff', 'workspace');
 const menu = doc(db, 'public', 'menu');
 const orders = collection(db, 'orders');
+const team = doc(db, 'staff', 'team');
 
 export const owner = '20139coumJYkf2hPGcwxxyEJbLl1';
 
@@ -39,8 +44,29 @@ export const login = (email, password) =>
 export const logout = () => signOut(auth);
 
 export const getMenu = async () => (await getDoc(menu)).data();
-export const watchOrders = (callback, error) =>
-  onSnapshot(orders, callback, error);
+// branch === null: owner sees every order. A number: cashier sees only that branch.
+export const watchOrders = (callback, error, branch = null) =>
+  onSnapshot(
+    branch === null ? orders : query(orders, where('b', '==', branch)),
+    callback,
+    error
+  );
+
+export const getTeam = async () => (await getDoc(team)).data() || {};
+export const saveTeam = data => setDoc(team, data);
+
+// Creates a cashier login without signing the owner out (uses a temporary second app).
+export async function createStaff(email, password) {
+  const temp = initializeApp(config, 'staff-create-' + Date.now());
+  try {
+    const tempAuth = getAuth(temp);
+    const { user } = await createUserWithEmailAndPassword(tempAuth, email, password);
+    await signOut(tempAuth);
+    return user.uid;
+  } finally {
+    await deleteApp(temp).catch(() => {});
+  }
+}
 export const watchState = (callback, error) =>
   onSnapshot(state, callback, error);
 
