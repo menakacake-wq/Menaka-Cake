@@ -4,7 +4,7 @@
 </style>
 <header id="head"></header><main id="app"></main><dialog id="modal"></dialog><div id="note" role="status" hidden class="notice"></div><div id="receipt" class="receipt"></div>
 <script type="module">
-import * as cloud from './firebase-client.js';
+import * as cloud from './firebase-client.js?v=2';
 'use strict';
 const logo=document.querySelector('link[rel=icon]').href, app=document.querySelector('#app'), head=document.querySelector('#head'), modal=document.querySelector('#modal');
 const localTime=ms=>new Date(ms+19800000).toISOString().slice(0,16);
