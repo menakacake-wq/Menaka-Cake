@@ -87,7 +87,8 @@ function refreshOrders(){
  db.orders=cloudOrders.map(materializeOrder).sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
 }
 async function save({order,publish=false}={}){
- const {orders, ...workspace}=db;
+ const {orders, ...rest}=db;
+ const workspace={...rest,stock:Object.fromEntries(rest.stock.map((a,i)=>[i,{...a}]))};
  const expected=revision;
  const menuData=publish?publicMenu(workspace):undefined;
  if(menuData&&Object.keys(menuData.products).length===0)throw Error('Menu එක Publish කරන්න කලින් එක භාණ්ඩයක්වත් පෙන්වන්න තෝරන්න.');
@@ -124,7 +125,9 @@ function watchWorkspace(){
    if(next>=revision){
     if(state){
      const {revision: savedRevision, ...workspace}=state;
-     db={...workspace,orders:[]};
+     const st=[];Object.entries(workspace.stock||{}).forEach(([i,o])=>{const a=[];Object.entries(o||{}).forEach(([j,q])=>a[Number(j)]=q);st[Number(i)]=a});
+      for(let i=0;i<(workspace.branches||[]).length;i++)st[i]=st[i]||[];
+      db={...workspace,stock:st,orders:[]};
     }
     revision=next;
    }
